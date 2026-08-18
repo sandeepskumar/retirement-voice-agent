@@ -1,0 +1,63 @@
+{
+  "name": "calculate_retirement",
+  "description": "Call this when all user inputs have been collected. Sends data to the retirement calculator and returns a personalized summary to read aloud.",
+  "method": "POST",
+  "url": "https://YOUR_HOST/webhook/calculate-retirement",
+  "timeout_ms": 8000,
+  "parameters": {
+    "type": "object",
+    "required": [
+      "age",
+      "salary",
+      "balance",
+      "retirementAge",
+      "monthlyExpenses"
+    ],
+    "properties": {
+      "age": {
+        "type": "number",
+        "description": "The user's current age in years."
+      },
+      "salary": {
+        "type": "number",
+        "description": "Gross annual salary in dollars."
+      },
+      "balance": {
+        "type": "number",
+        "description": "Current 401k or total retirement savings balance in dollars."
+      },
+      "retirementAge": {
+        "type": "number",
+        "description": "The age the user wants to retire. Must be greater than their current age."
+      },
+      "monthlyExpenses": {
+        "type": "number",
+        "description": "Total monthly living expenses in dollars."
+      },
+      "mortgageBalance": {
+        "type": "number",
+        "description": "Remaining mortgage principal in dollars. Use 0 if they have no mortgage."
+      },
+      "mortgageRate": {
+        "type": "number",
+        "description": "Mortgage interest rate as an annual percentage, for example 6.5 for 6.5 percent. Use 0 if unknown."
+      },
+      "mortgageYearsLeft": {
+        "type": "number",
+        "description": "Years remaining on the mortgage. Use 0 if they have no mortgage."
+      },
+      "numKids": {
+        "type": "integer",
+        "description": "Number of children the user expects to fund education for. Use 0 if none."
+      },
+      "educationCostPerKid": {
+        "type": "number",
+        "description": "Total estimated education cost per child in dollars, not per year. Use 0 if none."
+      },
+      "educationStartYear": {
+        "type": "number",
+        "description": "Number of years from today until the first child starts college. Use 0 if not applicable."
+      }
+    }
+  }
+}

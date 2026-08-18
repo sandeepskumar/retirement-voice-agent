@@ -1,0 +1,207 @@
+{
+  "name": "Retirement Forecast",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "https://api.stlouisfed.org/fred/series/observations?series_id=CPIAUCSL&units=pc1&frequency=a&observation_start=1980-01-01&file_type=json&api_key=YOUR_FRED_API_KEY",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        464,
+        16
+      ],
+      "id": "59d8030b-b956-4e22-ac76-0ac035336830",
+      "name": "GetCPI"
+    },
+    {
+      "parameters": {
+        "url": "https://api.stlouisfed.org/fred/series/observations?series_id=SP500&units=pc1&frequency=a&observation_start=1980-01-01&file_type=json&api_key=YOUR_FRED_API_KEY",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "c647298e-2f8d-4954-ae10-4fa97e36c482",
+      "name": "GetSPReturns"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Form inputs\nconst form = $('Webhook').first().json.body.args;\nconst salary = parseFloat(form.salary);\nconst age = parseFloat(form.age);\nconst balance = parseFloat(form.balance);\nconst retirementAge = parseFloat(form.retirementAge);\nconst years = retirementAge - age;\nconst monthlyExpenses = parseFloat(form.monthlyExpenses);\n\n// Education inputs\nconst numKids = parseFloat(form.numKids) || 0;\nconst educationCostPerKid = parseFloat(form.educationCostPerKid) || 0;\nconst educationStartYear = parseFloat(form.educationStartYear) || 0;\nconst totalEducationCost = numKids * educationCostPerKid;\n\n// Mortgage inputs\nconst mortgageBalance = parseFloat(form.mortgageBalance) || 0;\nconst mortgageRate = (parseFloat(form.mortgageRate) || 0) / 100 / 12;\nconst mortgageYearsLeft = parseFloat(form.mortgageYearsLeft) || 0;\nconst mortgageMonths = mortgageYearsLeft * 12;\n\n// Calculate monthly mortgage payment\nconst monthlyMortgage = mortgageBalance > 0\n  ? mortgageBalance * mortgageRate / (1 - Math.pow(1 + mortgageRate, -mortgageMonths))\n  : 0;\nconst annualMortgage = monthlyMortgage * 12;\n\n// Pull FRED data\nconst sp500Obs = $('GetSPReturns').first().json.observations;\nconst sp500Returns = sp500Obs.map(o => parseFloat(o.value)).filter(v => !isNaN(v));\n\nconst cpiObs = $('GetCPI').first().json.observations;\nconst cpiReturns = cpiObs.map(o => parseFloat(o.value)).filter(v => !isNaN(v));\n\nfunction stats(arr) {\n  const mean = arr.reduce((a, b) => a + b) / arr.length;\n  const std = Math.sqrt(arr.map(v => (v - mean) ** 2).reduce((a, b) => a + b) / arr.length);\n  return { mean: mean / 100, std: std / 100 };\n}\n\nfunction gaussianRandom(mean, std) {\n  const u = 1 - Math.random();\n  const v = Math.random();\n  const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);\n  return mean + z * std;\n}\n\nconst market = stats(sp500Returns);\nconst inflation = stats(cpiReturns);\n\n// Monte Carlo\nconst simulations = 1000;\nconst results = [];\nconst annualContribution = salary * 0.10;\n\nfor (let i = 0; i < simulations; i++) {\n  let portfolio = balance;\n\n  for (let y = 0; y < years; y++) {\n    const r = gaussianRandom(market.mean, market.std);\n\n    // Subtract mortgage payments until paid off\n    const mortgageCost = y < mortgageYearsLeft ? annualMortgage : 0;\n\n    // Subtract education costs in the window years (4 years per kid)\n    let educationCost = 0;\n    if (y >= educationStartYear && y < educationStartYear + 4) {\n      educationCost = totalEducationCost / 4; // spread over 4 college years\n    }\n\n    portfolio = portfolio * (1 + r) + annualContribution - mortgageCost - educationCost;\n  }\n\n  results.push(portfolio);\n}\n\nresults.sort((a, b) => a - b);\n\n// Retirement target using 4% rule\nconst annualExpenses = monthlyExpenses * 12;\nconst retirementTarget = annualExpenses * 25;\nconst gap = Math.round(retirementTarget - results[500]);\n\nreturn [{\n  json: {\n    p10: Math.round(results[100]),\n    p50: Math.round(results[500]),\n    p90: Math.round(results[900]),\n    retirementTarget: Math.round(retirementTarget),\n    gap: gap,\n    onTrack: gap <= 0,\n    mortgagePayoff: Math.round(annualMortgage * 12),\n    totalEducationCost: Math.round(totalEducationCost),\n    inputs: { salary, age, balance, years, numKids, educationCostPerKid, mortgageBalance, mortgageYearsLeft }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        -48
+      ],
+      "id": "9f70bb74-636b-45e8-b6b5-c7d82b65c057",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "YOUR_ANTHROPIC_API_KEY"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "body": "={   \"model\": \"claude-haiku-4-5-20251001\",   \"max_tokens\": 1000,   \"messages\": [     {       \"role\": \"user\",       \"content\": \"You are a friendly financial advisor. Write a 4-sentence retirement readiness summary. Salary: {{ $('Code').first().json.inputs.salary }}. Median projection: {{ $('Code').first().json.p50 }}. Worst case: {{ $('Code').first().json.p10 }}. Best case: {{ $('Code').first().json.p90 }}. Retirement target: {{ $('Code').first().json.retirementTarget }}. On track: {{ $('Code').first().json.onTrack }}. Mortgage balance: {{ $('Code').first().json.inputs.mortgageBalance }}. Education costs: {{ $('Code').first().json.totalEducationCost }}. Mention mortgage and education impact. Be encouraging but honest. No jargon.\"     }   ] }",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        992,
+        -48
+      ],
+      "id": "e4e4e4b5-ab41-458d-897f-88a7cc3e3a39",
+      "name": "Claude11"
+    },
+    {
+      "parameters": {
+        "jsCode": "const summary = $input.first().json.content[0].text\n  .replace(/^#.*\\n/, '')\n  .replace(/\\*\\*/g, '')\n  .replace(/\\*/g, '')\n  .replace(/\\n/g, ' ')\n  .replace(/[\"'\"]/g, '')\n  .trim();\n\nreturn [{ json: { summary: summary } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -48
+      ],
+      "id": "c4edc38e-2a04-46d1-99a2-dc27fb8315a3",
+      "name": "Claude"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "YOUR_WEBHOOK_PATH_UUID",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "008e022e-025f-46fc-ae6a-442b2fd580c9",
+      "name": "Webhook",
+      "webhookId": "YOUR_WEBHOOK_PATH_UUID"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ JSON.stringify({ result: $('Claude').first().json.summary }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1616,
+        -48
+      ],
+      "id": "7dd8b17d-18ba-40da-8220-371ec5a2db12",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "GetCPI": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetSPReturns": {
+      "main": [
+        [
+          {
+            "node": "GetCPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Claude11",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude11": {
+      "main": [
+        [
+          {
+            "node": "Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "GetSPReturns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "9b3bd90d-565f-4bf1-87f3-1aaac19c5d25",
+  "meta": {
+    "instanceId": "REDACTED"
+  },
+  "nodeGroups": [],
+  "id": "C5XlB11kQSzvsfCz",
+  "tags": []
+}
